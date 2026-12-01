@@ -11,11 +11,11 @@ import numpy as np
 import torch
 
 from audit_rails import PROBE_X, rail_positions
-from evaluate import choose, infer, overlay, strong, tensor
+from evaluate import add_matcher_arguments, load_matcher, overlay, propose_pairs, strong, tensor
 from grooves import groove_angle, rectify
 from optical_module_registration_baseline import decode_image, stats, write_image
 from prepare import normalization, transform, warp
-from train import Matcher
+from train import read_gray
 
 
 def check(args):
@@ -25,12 +25,12 @@ def check(args):
     torch.set_num_threads(4)
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     detector = YOLO(args.detector)
-    model = Matcher().to(device).eval()
-    model.load_state_dict(torch.load(args.weights, map_location=device, weights_only=True))
+    model = load_matcher(args, device)
     manifest = json.loads((args.data/'manifest.json').read_text())
     line, anchors = np.asarray(manifest['template_line']), np.asarray(manifest['anchors'])
     template = cv2.imread(str(args.data/'template.png'))
     gray_template = cv2.cvtColor(template, cv2.COLOR_BGR2GRAY)
+    template_mask = read_gray(args.data/'template-mask.png') if args.method != 'resnet18' else None
     encoded = model.encode(tensor([gray_template], device))
     angle = groove_angle(gray_template, line)
     band = rail_positions(template, line)
@@ -66,8 +66,8 @@ def check(args):
                 mask = warp(source_mask, matrix)
                 gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
                 target = model.encode(tensor([gray], device))
-                available = infer(model, encoded, target, anchors[None], device)
-                candidate = choose(anchors, line, *(v[0] for v in available), mask)
+                candidate, = propose_pairs(model, encoded, target, anchors[None], [line], [mask],
+                                           [template_mask], device)
                 revision = rectify(anchors, line, candidate, angle, gray)
                 rail = rail_positions(crop, line)
                 if candidate is not None:
@@ -128,6 +128,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for option in ('data', 'images', 'detector', 'weights', 'output'):
         parser.add_argument('--'+option, type=Path, required=True)
+    add_matcher_arguments(parser)
     check(parser.parse_args())
 
 

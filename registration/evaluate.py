@@ -16,6 +16,7 @@ from optical_module_registration_baseline import line_errors, fit_similarity
 from grooves import groove_angle, rectify
 from prepare import SIZE, transform, warp
 from train import Matcher, appearance, geometry, read_gray, visible
+from xfeat_registration import XFeatRegistration, reliable
 
 
 def choose(anchors, line, points, coarse, cosine, concentration, mask):
@@ -55,6 +56,8 @@ def choose(anchors, line, points, coarse, cosine, concentration, mask):
 
 
 def strong(candidate):
+    if candidate and 'inlier_count' in candidate:
+        return reliable(candidate)
     return bool(candidate is not None and candidate['rms'] <= 5 and candidate['cosine_min'] >= 0.50
                 and (candidate['gap'] is None or candidate['gap'] >= 0.8))
 
@@ -93,6 +96,32 @@ def infer(model, a, b, anchors, device, k=5):
         a, b, torch.from_numpy(np.ascontiguousarray(anchors, dtype=np.float32)).to(device), k=k)]
 
 
+def add_matcher_arguments(parser):
+    parser.add_argument('--method', choices=('resnet18', 'xfeat', 'xfeat-star'), default='resnet18')
+    parser.add_argument('--xfeat-repo', type=Path)
+    parser.add_argument('--top-k', type=int, default=2048)
+
+
+def load_matcher(args, device):
+    if args.method == 'resnet18':
+        model = Matcher().to(device).eval()
+        model.load_state_dict(torch.load(args.weights, weights_only=True, map_location=device))
+        return model
+    if args.xfeat_repo is None or args.top_k <= 0:
+        raise ValueError('XFeat requires --xfeat-repo and a positive --top-k')
+    return XFeatRegistration(args.xfeat_repo, args.weights, device, args.method, args.top_k)
+
+
+def propose_pairs(model, a, b, anchors, lines, masks, source_masks, device):
+    if isinstance(model, XFeatRegistration):
+        return [model.propose(feature_a, feature_b, src, line, mask, source_mask)
+                for feature_a, feature_b, src, line, mask, source_mask
+                in zip(a, b, anchors, lines, masks, source_masks)]
+    results = infer(model, a, b, anchors, device)
+    return [choose(src, line, *(v[i] for v in results), mask)
+            for i, (src, line, mask) in enumerate(zip(anchors, lines, masks))]
+
+
 def synthetic(model, data, records, anchors, line, device, pairs, use_grooves):
     rng = np.random.default_rng(4137205)
     rows = []
@@ -107,18 +136,20 @@ def synthetic(model, data, records, anchors, line, device, pairs, use_grooves):
             view_b, mask_b = appearance(warp(image, b, mode=cv2.BORDER_REFLECT_101), warp(mask, b), rng, True)
             src, dst = transform(a, anchors), transform(b, anchors)
             items.append((view_a, view_b, src, dst, transform(a, line), transform(b, line),
-                          mask_b, bool(visible(mask_a, src).all() and visible(mask_b, dst).all())))
+                          mask_b, bool(visible(mask_a, src).all() and visible(mask_b, dst).all()), mask_a))
         a = model.encode(tensor([i[0] for i in items], device))
         b = model.encode(tensor([i[1] for i in items], device))
-        results = infer(model, a, b, np.array([i[2] for i in items]), device)
-        for index, (_, _, src, dst, line_a, truth, mask, all_visible) in enumerate(items):
-            candidate = choose(src, line_a, *(v[index] for v in results), mask)
-            revised = (rectify(src, line_a, candidate, groove_angle(items[index][0], line_a),
-                               items[index][1]) if use_grooves else None)
+        candidates = propose_pairs(model, a, b, np.array([i[2] for i in items]),
+                                   [i[4] for i in items], [i[6] for i in items],
+                                   [i[8] for i in items], device)
+        for candidate, (view_a, view_b, src, dst, line_a, truth, _, all_visible, _) in zip(candidates, items):
+            revised = (rectify(src, line_a, candidate, groove_angle(view_a, line_a), view_b)
+                       if use_grooves else None)
             row = dict(groove_refined=revised is not None, visible=all_visible, proposed=candidate is not None, strong=strong(candidate))
             if candidate is not None and all_visible:
                 row.update(line_errors(revised[0] if revised is not None else candidate['line'], truth))
                 row['anchor_mean_px'] = float(np.linalg.norm(candidate['points']-dst, axis=1).mean())
+                row['raw_endpoint_max_error_px'] = line_errors(candidate['line'], truth)['endpoint_max_error_px']
             rows.append(row)
     return rows
 
@@ -169,20 +200,21 @@ def main():
     parser.add_argument('--cpu', action='store_true')
     parser.add_argument('--export-labels', action='store_true')
     parser.add_argument('--groove-angle', action='store_true')
+    add_matcher_arguments(parser)
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
     (args.output/'overlays').mkdir()
     device = torch.device('cpu' if args.cpu or not torch.cuda.is_available() else 'cuda')
     cv2.setNumThreads(1)
     torch.set_num_threads(4)
-    model = Matcher().to(device).eval()
-    model.load_state_dict(torch.load(args.weights, weights_only=True, map_location=device))
+    model = load_matcher(args, device)
     manifest = json.loads((args.data/'manifest.json').read_text())
     anchors, line = np.asarray(manifest['anchors']), np.asarray(manifest['template_line'])
     records = [r for r in manifest['records'] if args.split == 'all' or r['split'] == args.split]
     if args.split == 'test':
         records += [r for r in manifest['records'] if r['regression'] and r['split'] != 'test']
     template = read_gray(args.data/'template.png')
+    template_mask = read_gray(args.data/'template-mask.png') if args.method != 'resnet18' else None
     encoded = model.encode(tensor([template], device))
     template_angle = groove_angle(template, line) if args.groove_angle else None
     if args.groove_angle and template_angle is None:
@@ -197,8 +229,7 @@ def main():
         inverse = np.linalg.inv(r['transform'])
         start = time.perf_counter()
         target = model.encode(tensor([cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)], device))
-        result = infer(model, encoded, target, anchors[None], device)
-        candidate = choose(anchors, line, *(v[0] for v in result), mask)
+        candidate, = propose_pairs(model, encoded, target, anchors[None], [line], [mask], [template_mask], device)
         revised = (rectify(anchors, line, candidate, template_angle,
                            cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)) if args.groove_angle else None)
         if revised is not None:
@@ -236,7 +267,11 @@ def main():
             row['candidate_anchors_original'] = transform(inverse, candidate['points']).tolist()
         title = f'{crop.stem}   {row["status"]}'
         if candidate:
-            title += f'   rms={candidate["rms"]:.1f}   sim={candidate["cosine_min"]:.2f}'
+            title += f'   rms={candidate["rms"]:.1f}'
+            if 'inlier_count' in candidate:
+                title += f'   inliers={candidate["inlier_count"]}/{candidate["match_count"]}'
+            else:
+                title += f'   sim={candidate["cosine_min"]:.2f}'
         view = overlay(image, candidate, reference, title)
         cv2.imwrite(str(args.output/'overlays'/crop.name), view)
         if r['regression'] or (r['rank'] == 3 and r['original_status']=='skipped'):
@@ -260,7 +295,9 @@ def main():
     strong_mid = [r['mid_error_px'] for r in visible_synth if r['strong']]
     failed_before = [r for r in complete if r['original_status']=='skipped']
     summary = dict(
-        checkpoint=str(args.weights), split=args.split, device=str(device), complete=len(complete),
+        checkpoint=str(args.weights), method=args.method,
+        top_k=args.top_k if args.method != 'resnet18' else None,
+        split=args.split, device=str(device), complete=len(complete),
         group_ids=sorted({r['group'] for r in records if args.split == 'all' or r['split'] == args.split}),
         real_complete_status=Counter(r['status'] for r in complete),
         real_third_row_status=Counter(r['status'] for r in complete if r['rank']==3),
@@ -279,6 +316,8 @@ def main():
         synthetic_proposed=len(synth_mid), synthetic_strong=len(strong_mid),
         synthetic_strong_within_8px=sum(v <= 8 for v in strong_mid),
         synthetic_mid_px=stats(synth_mid), synthetic_strong_mid_px=stats(strong_mid),
+        synthetic_endpoint_max_px=stats([r['endpoint_max_error_px'] for r in visible_synth if r['proposed']]),
+        synthetic_raw_endpoint_max_px=stats([r['raw_endpoint_max_error_px'] for r in visible_synth if r['proposed']]),
         synthetic_strong_endpoint_max_px=stats([r['endpoint_max_error_px'] for r in visible_synth if r['strong']]),
         real_groove_refined=sum(r['groove_refined'] for r in complete),
         synthetic_groove_refined=sum(r['groove_refined'] for r in visible_synth),
