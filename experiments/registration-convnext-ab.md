@@ -59,3 +59,27 @@ PYTHONPATH=registration python experiments/registration-convnext-roi-benchmark.p
   --data "$DATA" --resnet18 "$RESNET18" --convnextv2_atto "$OUT/adapt/best.pt" \
   --output "$OUT/profile.json"
 ```
+
+## 更新模板后的 L/R 锚点复测
+
+用同一张更新后的模板复测。表格每格为高置信数 / 样本数，以及端点误差 P95。真实以原图 px 表示，合成以 ROI px 表示，P95 统计所有生成的候选。
+
+**真实留出测试**
+
+| 模型 | 原三点 | 仅 L/R | 五点 |
+| --- | ---: | ---: | ---: |
+| ConvNeXt Atto | 25/27 · 11.61 | 27/27 · 31.76 | 20/27 · 15.37 |
+
+**合成测试**
+
+| 模型 | 原三点 | 仅 L/R | 五点 |
+| --- | ---: | ---: | ---: |
+| ConvNeXt Atto | 250/250 · 2.01 | 250/250 · 10.93 | 196/250 · 3.39 |
+
+**跨日高置信覆盖**
+
+| 模型 | 原三点 | 仅 L/R | 五点 |
+| --- | ---: | ---: | ---: |
+| ConvNeXt Atto | 41/43 | 43/43 | 33/43 |
+
+[完整对照和复现命令](https://github.com/xiaoshuang112/Optical-Module-models/blob/245a85011f2473739470611deeaa83785830a14f/experiments/registration-anchor-lr-ab.md)
