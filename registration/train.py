@@ -11,10 +11,47 @@ from torch import nn
 from torch.nn import functional as F
 from torch.utils.data import Dataset, DataLoader
 from torchvision.models import resnet18
+from torchvision.models.resnet import BasicBlock
 
 from prepare import SIZE, transform, warp
 
 COARSE, FINE = 16, 4
+
+
+class ResNet32(nn.Module):
+    """Narrow CIFAR-style stages with a stride-four stem for ROI matching."""
+
+    def __init__(self):
+        super().__init__()
+        self.conv1 = nn.Conv2d(3, 16, 3, stride=2, padding=1, bias=False)
+        self.bn1 = nn.BatchNorm2d(16)
+        self.relu = nn.ReLU(inplace=True)
+        self.maxpool = nn.MaxPool2d(3, stride=2, padding=1)
+        self.layer1 = self._stage(16, 16, 1)
+        self.layer2 = self._stage(16, 32, 2)
+        self.layer3 = self._stage(32, 64, 2)
+        for layer in self.modules():
+            if isinstance(layer, nn.Conv2d):
+                nn.init.kaiming_normal_(layer.weight, mode='fan_out', nonlinearity='relu')
+
+    @staticmethod
+    def _stage(in_channels, channels, stride):
+        shortcut = None
+        if stride != 1:
+            shortcut = nn.Sequential(
+                nn.Conv2d(in_channels, channels, 1, stride=stride, bias=False),
+                nn.BatchNorm2d(channels),
+            )
+        return nn.Sequential(
+            BasicBlock(in_channels, channels, stride, downsample=shortcut),
+            *(BasicBlock(channels, channels) for _ in range(4)),
+        )
+
+
+BACKBONES = {
+    'resnet18': (resnet18, (64, 128, 256)),
+    'resnet32': (ResNet32, (16, 32, 64)),
+}
 
 
 def geometry(rng, amplitude=1):
@@ -142,15 +179,16 @@ def sample(feature, points, stride):
 
 
 class Matcher(nn.Module):
-    def __init__(self, weights=None):
+    def __init__(self, weights=None, backbone='resnet18'):
         super().__init__()
-        base = resnet18(weights=None)
+        build, (fine_channels, middle_channels, coarse_channels) = BACKBONES[backbone]
+        base = build()
         if weights:
             base.load_state_dict(torch.load(weights, map_location='cpu', weights_only=True))
         self.stem = nn.Sequential(base.conv1, base.bn1, base.relu, base.maxpool, base.layer1)
         self.middle, self.deep = base.layer2, base.layer3
-        self.coarse = nn.Conv2d(256, 64, 1)
-        self.fine = nn.Sequential(nn.Conv2d(64+128, 48, 3, padding=1, bias=False),
+        self.coarse = nn.Conv2d(coarse_channels, 64, 1)
+        self.fine = nn.Sequential(nn.Conv2d(fine_channels + middle_channels, 48, 3, padding=1, bias=False),
                                   nn.BatchNorm2d(48), nn.ReLU(), nn.Conv2d(48, 32, 1))
         steps = torch.arange(-5, 6, dtype=torch.float32)*FINE
         self.register_buffer('offsets', torch.cartesian_prod(steps, steps), persistent=False)
@@ -269,6 +307,7 @@ def main():
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--pretrained', type=Path)
     parser.add_argument('--resume', type=Path)
+    parser.add_argument('--backbone', choices=BACKBONES, default='resnet18')
     parser.add_argument('--batch', type=int, default=12)
     parser.add_argument('--pairs', type=int, default=1536)
     parser.add_argument('--val-pairs', type=int, default=192)
@@ -287,7 +326,7 @@ def main():
     torch.backends.cudnn.allow_tf32 = True
     torch.backends.cuda.matmul.allow_tf32 = True
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
-    model = Matcher(args.pretrained).to(device)
+    model = Matcher(args.pretrained, backbone=args.backbone).to(device)
     if args.resume:
         model.load_state_dict(torch.load(args.resume, map_location=device, weights_only=True))
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr)

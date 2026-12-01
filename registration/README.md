@@ -55,6 +55,8 @@ python registration/evaluate.py --data work/registration_data --inputs work/regi
 
 测试输出已知变换的中心线误差、真实样本的候选状态、叠加图和逐模块 CSV。可加 `--cpu` 测量 CPU 配准。使用 `--export-labels` 导出单独的 LabelMe 预标目录，候选线标签为 `c_line_pred`。
 
+训练、评估与跨日检查默认使用 ResNet-18。窄版 ResNet-32 使用 `--backbone resnet32`，训练时可从随机初始化开始，测试时传入对应的配准权重。参见[对照实验](../experiments/registration-resnet32-ab.md)。
+
 ## 复核和独立验收
 
 人工复核可以保留候选、修正端点或补画完整模块的中心线。复核采集保留原分组及逐模块前后端点，以便统计修正并训练轻量的纵向补偿。
