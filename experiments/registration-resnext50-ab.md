@@ -58,3 +58,27 @@ python registration/evaluate.py --data "$DATA" --inputs "$INPUTS" \
 ```
 
 CPU 复测使用新的输出目录并传入 `--cpu --pairs 0`。跨日验证运行 `registration/check_unlabeled.py`，两版使用相同的 YOLO26n V2 权重和同一组 16 张原图。ResNet-18 用 `--backbone resnet18` 并传入对应权重。
+
+## 更新模板后的 L/R 锚点复测
+
+用同一张更新后的模板复测。表格每格为高置信数 / 样本数，以及端点误差 P95。真实以原图 px 表示，合成以 ROI px 表示，P95 统计所有生成的候选。
+
+**真实留出测试**
+
+| 模型 | 原三点 | 仅 L/R | 五点 |
+| --- | ---: | ---: | ---: |
+| ResNeXt-50 | 26/27 · 9.32 | 27/27 · 46.89 | 11/27 · 14.19 |
+
+**合成测试**
+
+| 模型 | 原三点 | 仅 L/R | 五点 |
+| --- | ---: | ---: | ---: |
+| ResNeXt-50 | 250/250 · 1.60 | 250/250 · 13.54 | 176/250 · 4.24 |
+
+**跨日高置信覆盖**
+
+| 模型 | 原三点 | 仅 L/R | 五点 |
+| --- | ---: | ---: | ---: |
+| ResNeXt-50 | 42/43 | 43/43 | 14/43 |
+
+[完整对照和复现命令](https://github.com/xiaoshuang112/Optical-Module-models/blob/245a85011f2473739470611deeaa83785830a14f/experiments/registration-anchor-lr-ab.md)
