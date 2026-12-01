@@ -7,6 +7,7 @@
 | [detection](detection/README.md) | LabelMe 转换、YOLO26n 训练、验证和测试 |
 | [registration](registration/README.md) | 三锚点与两点几何基线、纹理预标、双图训练、配准测试和人工复核数据处理 |
 | [tests](tests/) | 几何求解、标注读取和实验输出的单元测试 |
+| [V4 训练报告和 ONNX](experiments/yolo26n-1280-reviewed-v4.md) | YOLO26n 1280 复核版 V4 的训练结果和导出模型 |
 
 ## 环境
 
