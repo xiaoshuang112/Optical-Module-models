@@ -35,3 +35,7 @@ python detection/evaluate.py --dataset work/det_reviewed \
 ```
 
 评估输出 mAP、精确率、召回率、贴边模块召回和逐图漏检、误检。验证组有多档置信度，测试使用指定置信度。默认固定正方形输入，亦可加 `--rect` 对照。离线运行时可以用 `--amp-check-dir` 指向 Ultralytics 的 AMP 检查权重所在目录，或用 `--no-amp` 禁用 AMP。
+
+## 已完成实验
+
+- [YOLO26n 1280 复核版 V3 训练结果和 ONNX](../experiments/yolo26n-1280-reviewed-v3.md)
