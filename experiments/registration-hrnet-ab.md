@@ -60,3 +60,27 @@ PYTHONPATH=registration python experiments/registration-hrnet-roi-benchmark.py \
   --data "$DATA" --resnet18 "$RESNET18" --hrnet_w18_small_s1 "$OUT/adapt/best.pt" \
   --output "$OUT/profile.json"
 ```
+
+## 更新模板后的 L/R 锚点复测
+
+用同一张更新后的模板复测。表格每格为高置信数 / 样本数，以及端点误差 P95。真实以原图 px 表示，合成以 ROI px 表示，P95 统计所有生成的候选。
+
+**真实留出测试**
+
+| 模型 | 原三点 | 仅 L/R | 五点 |
+| --- | ---: | ---: | ---: |
+| HRNet stride 1 | 27/27 · 9.26 | 27/27 · 11.63 | 27/27 · 4.80 |
+
+**合成测试**
+
+| 模型 | 原三点 | 仅 L/R | 五点 |
+| --- | ---: | ---: | ---: |
+| HRNet stride 1 | 250/250 · 1.79 | 250/250 · 3.12 | 249/250 · 1.56 |
+
+**跨日高置信覆盖**
+
+| 模型 | 原三点 | 仅 L/R | 五点 |
+| --- | ---: | ---: | ---: |
+| HRNet stride 1 | 43/43 | 43/43 | 43/43 |
+
+[完整对照和复现命令](registration-anchor-lr-ab.md)
