@@ -12,9 +12,11 @@ from torch.nn import functional as F
 from torch.utils.data import Dataset, DataLoader
 from torchvision.models import resnet18
 
+from convnext_atto import CHANNELS as CONVNEXT_CHANNELS, ConvNeXtV2Atto
 from prepare import SIZE, transform, warp
 
 COARSE, FINE = 16, 4
+BACKBONES = ('resnet18', 'convnextv2_atto')
 
 
 def geometry(rng, amplitude=1):
@@ -142,15 +144,24 @@ def sample(feature, points, stride):
 
 
 class Matcher(nn.Module):
-    def __init__(self, weights=None):
+    def __init__(self, weights=None, backbone='resnet18'):
         super().__init__()
-        base = resnet18(weights=None)
-        if weights:
-            base.load_state_dict(torch.load(weights, map_location='cpu', weights_only=True))
-        self.stem = nn.Sequential(base.conv1, base.bn1, base.relu, base.maxpool, base.layer1)
-        self.middle, self.deep = base.layer2, base.layer3
-        self.coarse = nn.Conv2d(256, 64, 1)
-        self.fine = nn.Sequential(nn.Conv2d(64+128, 48, 3, padding=1, bias=False),
+        if backbone == 'convnextv2_atto':
+            base = ConvNeXtV2Atto(weights)
+            self.stem, self.middle, self.deep = [
+                nn.Sequential(downsample, stage)
+                for downsample, stage in zip(base.downsample_layers, base.stages)
+            ]
+            fine_channels, middle_channels, coarse_channels = CONVNEXT_CHANNELS
+        else:
+            base = resnet18(weights=None)
+            if weights:
+                base.load_state_dict(torch.load(weights, map_location='cpu', weights_only=True))
+            self.stem = nn.Sequential(base.conv1, base.bn1, base.relu, base.maxpool, base.layer1)
+            self.middle, self.deep = base.layer2, base.layer3
+            fine_channels, middle_channels, coarse_channels = 64, 128, 256
+        self.coarse = nn.Conv2d(coarse_channels, 64, 1)
+        self.fine = nn.Sequential(nn.Conv2d(fine_channels + middle_channels, 48, 3, padding=1, bias=False),
                                   nn.BatchNorm2d(48), nn.ReLU(), nn.Conv2d(48, 32, 1))
         steps = torch.arange(-5, 6, dtype=torch.float32)*FINE
         self.register_buffer('offsets', torch.cartesian_prod(steps, steps), persistent=False)
@@ -269,6 +280,7 @@ def main():
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--pretrained', type=Path)
     parser.add_argument('--resume', type=Path)
+    parser.add_argument('--backbone', choices=BACKBONES, default='resnet18')
     parser.add_argument('--batch', type=int, default=12)
     parser.add_argument('--pairs', type=int, default=1536)
     parser.add_argument('--val-pairs', type=int, default=192)
@@ -287,7 +299,7 @@ def main():
     torch.backends.cudnn.allow_tf32 = True
     torch.backends.cuda.matmul.allow_tf32 = True
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
-    model = Matcher(args.pretrained).to(device)
+    model = Matcher(args.pretrained, backbone=args.backbone).to(device)
     if args.resume:
         model.load_state_dict(torch.load(args.resume, map_location=device, weights_only=True))
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr)
