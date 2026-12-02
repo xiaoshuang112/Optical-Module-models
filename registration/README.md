@@ -72,6 +72,8 @@ PYTHONPATH=registration python experiments/anchor_lr_experiment.py \
 
 查看输出 CSV 中 `case=five` 的结果。使用 CPU 时追加 `--cpu`。跨日复测参数和 16 种锚点组合见[完整实验报告](../experiments/registration-anchor-combinations-20261202.md)。
 
+[下载五点 ONNX、查看接口和原图调用示例](../experiments/registration-hrnet-onnx.md)。
+
 ## 复核和独立验收
 
 人工复核可以保留候选、修正端点或补画完整模块的中心线。复核采集保留原分组及逐模块前后端点，以便统计修正并训练轻量的纵向补偿。
