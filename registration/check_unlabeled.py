@@ -15,7 +15,7 @@ from evaluate import choose, infer, overlay, strong, tensor
 from grooves import groove_angle, rectify
 from optical_module_registration_baseline import decode_image, stats, write_image
 from prepare import normalization, transform, warp
-from train import Matcher
+from train import BACKBONES, Matcher
 
 
 def check(args):
@@ -25,7 +25,7 @@ def check(args):
     torch.set_num_threads(4)
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     detector = YOLO(args.detector)
-    model = Matcher().to(device).eval()
+    model = Matcher(backbone=args.backbone).to(device).eval()
     model.load_state_dict(torch.load(args.weights, map_location=device, weights_only=True))
     manifest = json.loads((args.data/'manifest.json').read_text())
     line, anchors = np.asarray(manifest['template_line']), np.asarray(manifest['anchors'])
@@ -128,6 +128,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for option in ('data', 'images', 'detector', 'weights', 'output'):
         parser.add_argument('--'+option, type=Path, required=True)
+    parser.add_argument('--backbone', choices=BACKBONES, default='resnet18')
     check(parser.parse_args())
 
 

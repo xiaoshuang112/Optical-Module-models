@@ -15,6 +15,19 @@ from torchvision.models import resnet18
 from prepare import SIZE, transform, warp
 
 COARSE, FINE = 16, 4
+BACKBONES = ('resnet18', 'hrnet_w18_small_s1')
+
+
+def build_hrnet(weights):
+    from timm import create_model
+
+    backbone = create_model('hrnet_w18_small', pretrained=False, features_only=True,
+                            feature_location='', out_indices=(2, 3, 4))
+    backbone.conv1.stride = (1, 1)
+    if weights is not None:
+        state = torch.load(weights, map_location='cpu', weights_only=True)
+        backbone.load_state_dict({key: state[key] for key in backbone.state_dict()}, strict=True)
+    return backbone.to(memory_format=torch.channels_last)
 
 
 def geometry(rng, amplitude=1):
@@ -142,24 +155,35 @@ def sample(feature, points, stride):
 
 
 class Matcher(nn.Module):
-    def __init__(self, weights=None):
+    def __init__(self, weights=None, backbone='resnet18'):
         super().__init__()
-        base = resnet18(weights=None)
-        if weights:
-            base.load_state_dict(torch.load(weights, map_location='cpu', weights_only=True))
-        self.stem = nn.Sequential(base.conv1, base.bn1, base.relu, base.maxpool, base.layer1)
-        self.middle, self.deep = base.layer2, base.layer3
-        self.coarse = nn.Conv2d(256, 64, 1)
-        self.fine = nn.Sequential(nn.Conv2d(64+128, 48, 3, padding=1, bias=False),
+        self.hrnet = None
+        if backbone == 'hrnet_w18_small_s1':
+            self.hrnet = build_hrnet(weights)
+            fine_channels, middle_channels, coarse_channels = self.hrnet.feature_info.channels()
+        else:
+            base = resnet18(weights=None)
+            if weights:
+                base.load_state_dict(torch.load(weights, map_location='cpu', weights_only=True))
+            self.stem = nn.Sequential(base.conv1, base.bn1, base.relu, base.maxpool, base.layer1)
+            self.middle, self.deep = base.layer2, base.layer3
+            fine_channels, middle_channels, coarse_channels = 64, 128, 256
+        self.coarse = nn.Conv2d(coarse_channels, 64, 1)
+        self.fine = nn.Sequential(nn.Conv2d(fine_channels + middle_channels, 48, 3, padding=1, bias=False),
                                   nn.BatchNorm2d(48), nn.ReLU(), nn.Conv2d(48, 32, 1))
         steps = torch.arange(-5, 6, dtype=torch.float32)*FINE
         self.register_buffer('offsets', torch.cartesian_prod(steps, steps), persistent=False)
 
     def encode(self, image):
         normalized = (image.float()/255 - 0.45)/0.225
-        fine = self.stem(normalized.expand(-1, 3, -1, -1))
-        middle = self.middle(fine)
-        coarse = self.coarse(self.deep(middle))
+        rgb = normalized.expand(-1, 3, -1, -1)
+        if self.hrnet is not None:
+            fine, middle, deep = self.hrnet(rgb.contiguous(memory_format=torch.channels_last))
+        else:
+            fine = self.stem(rgb)
+            middle = self.middle(fine)
+            deep = self.deep(middle)
+        coarse = self.coarse(deep)
         fine = self.fine(torch.cat([fine, F.interpolate(
             middle, scale_factor=2, mode='nearest')], 1))
         return coarse, fine
@@ -269,6 +293,7 @@ def main():
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--pretrained', type=Path)
     parser.add_argument('--resume', type=Path)
+    parser.add_argument('--backbone', choices=BACKBONES, default='resnet18')
     parser.add_argument('--batch', type=int, default=12)
     parser.add_argument('--pairs', type=int, default=1536)
     parser.add_argument('--val-pairs', type=int, default=192)
@@ -287,7 +312,7 @@ def main():
     torch.backends.cudnn.allow_tf32 = True
     torch.backends.cuda.matmul.allow_tf32 = True
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
-    model = Matcher(args.pretrained).to(device)
+    model = Matcher(args.pretrained, backbone=args.backbone).to(device)
     if args.resume:
         model.load_state_dict(torch.load(args.resume, map_location=device, weights_only=True))
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr)

@@ -15,7 +15,7 @@ import torch
 from optical_module_registration_baseline import line_errors, fit_similarity
 from grooves import groove_angle, rectify
 from prepare import SIZE, transform, warp
-from train import Matcher, appearance, geometry, read_gray, visible
+from train import BACKBONES, Matcher, appearance, geometry, read_gray, visible
 
 
 def choose(anchors, line, points, coarse, cosine, concentration, mask):
@@ -163,6 +163,7 @@ def main():
     parser.add_argument('--data', type=Path, required=True)
     parser.add_argument('--inputs', type=Path, required=True)
     parser.add_argument('--weights', type=Path, required=True)
+    parser.add_argument('--backbone', choices=BACKBONES, default='resnet18')
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--split', default='val', choices=['val', 'test', 'all'])
     parser.add_argument('--pairs', type=int, default=160)
@@ -175,7 +176,7 @@ def main():
     device = torch.device('cpu' if args.cpu or not torch.cuda.is_available() else 'cuda')
     cv2.setNumThreads(1)
     torch.set_num_threads(4)
-    model = Matcher().to(device).eval()
+    model = Matcher(backbone=args.backbone).to(device).eval()
     model.load_state_dict(torch.load(args.weights, weights_only=True, map_location=device))
     manifest = json.loads((args.data/'manifest.json').read_text())
     anchors, line = np.asarray(manifest['anchors']), np.asarray(manifest['template_line'])
@@ -260,7 +261,8 @@ def main():
     strong_mid = [r['mid_error_px'] for r in visible_synth if r['strong']]
     failed_before = [r for r in complete if r['original_status']=='skipped']
     summary = dict(
-        checkpoint=str(args.weights), split=args.split, device=str(device), complete=len(complete),
+        checkpoint=str(args.weights), backbone=args.backbone,
+        split=args.split, device=str(device), complete=len(complete),
         group_ids=sorted({r['group'] for r in records if args.split == 'all' or r['split'] == args.split}),
         real_complete_status=Counter(r['status'] for r in complete),
         real_third_row_status=Counter(r['status'] for r in complete if r['rank']==3),

@@ -55,6 +55,23 @@ python registration/evaluate.py --data work/registration_data --inputs work/regi
 
 测试输出已知变换的中心线误差、真实样本的候选状态、叠加图和逐模块 CSV。可加 `--cpu` 测量 CPU 配准。使用 `--export-labels` 导出单独的 LabelMe 预标目录，候选线标签为 `c_line_pred`。
 
+安装 `timm==1.0.22` 后，可用 `--backbone hrnet_w18_small_s1` 选择首层步幅为 1 的 HRNet-W18-Small。训练初始化传入 ImageNet 权重，评估和跨日检查传入对应的配准权重。参见[骨干对照实验](../experiments/registration-hrnet-ab.md)。
+
+## HRNet 五点配置
+
+留出测试优先使用首层 `stride=1` 的 HRNet-W18-Small 和五点混搭。查询点为 `left_line` 中点、`hole1` 与 `hole2` 的孔心、`L_line1` 中点和 `R_line` 中点。留出测试端点 P95 为 4.32 原图 px，高置信通过 27/27。
+
+安装 `timm==1.0.22`，将 `DATA` 指向冻结裁图目录，`TEMPLATE` 和 `ANNOTATION` 指向模板图与更新后的 LabelMe JSON，`REFERENCE` 指向留出参考线。将 `WEIGHTS` 指向此实验的 HRNet 配准权重 `runs/adapt/best.pt`，SHA-256 为 `9e4d5ac319faf3f4b8d279ba160a5f828ef88b1f23b447210c21f05ff44ebb7e`。
+
+```bash
+PYTHONPATH=registration python experiments/anchor_lr_experiment.py \
+  --backbone hrnet_w18_small_s1 --anchor-labels L_line1 R_line \
+  --data "$DATA" --template-image "$TEMPLATE" --annotation "$ANNOTATION" \
+  --reference "$REFERENCE" --weights "$WEIGHTS" --output "$OUT" --pairs 0
+```
+
+查看输出 CSV 中 `case=five` 的结果。使用 CPU 时追加 `--cpu`。跨日复测参数和 16 种锚点组合见[完整实验报告](../experiments/registration-anchor-combinations-20261202.md)。
+
 ## 复核和独立验收
 
 人工复核可以保留候选、修正端点或补画完整模块的中心线。复核采集保留原分组及逐模块前后端点，以便统计修正并训练轻量的纵向补偿。
