@@ -83,3 +83,15 @@ PYTHONPATH=registration python experiments/registration-convnext-roi-benchmark.p
 | ConvNeXt Atto | 41/43 | 43/43 | 33/43 |
 
 [完整对照和复现命令](https://github.com/xiaoshuang112/Optical-Module-models/blob/245a85011f2473739470611deeaa83785830a14f/experiments/registration-anchor-lr-ab.md)
+
+## 新版模板的锚点组合（2026-12-02）
+
+验证组筛选组合，固定留出组复核。误差为原图端点 P95，分数为高置信通过数。
+
+| 模型 | 验证组选出 | 留出原方案 | 留出所选 | 跨日所选 |
+|---|---|---:|---:|---:|
+| ConvNeXt V2 Atto | 下孔中心 + 新长线对 | 11.61 px · 25/27 | 7.67 px · 27/27 | 43/43 |
+
+验证组选出下孔中心与两条新长线的中点。手调过的 10 个留出模块上，端点 P95 从 31.71 降到 4.51 原图 px。
+
+[完整报告、复现命令、图表和指标 CSV](https://github.com/xiaoshuang112/Optical-Module-models/blob/93796f28957628f6a4953bdd831a3849d769ff76/experiments/registration-anchor-combinations-20261202.md)
