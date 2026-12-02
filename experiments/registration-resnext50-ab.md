@@ -82,3 +82,15 @@ CPU 复测使用新的输出目录并传入 `--cpu --pairs 0`。跨日验证运�
 | ResNeXt-50 | 42/43 | 43/43 | 14/43 |
 
 [完整对照和复现命令](https://github.com/xiaoshuang112/Optical-Module-models/blob/245a85011f2473739470611deeaa83785830a14f/experiments/registration-anchor-lr-ab.md)
+
+## 新版模板的锚点组合（2026-12-02）
+
+验证组筛选组合，固定留出组复核。误差为原图端点 P95，分数为高置信通过数。
+
+| 模型 | 验证组选出 | 留出原方案 | 留出所选 | 跨日所选 |
+|---|---|---:|---:|---:|
+| ResNeXt-50 | 下孔中心 + 新长线对 | 9.32 px · 26/27 | 8.03 px · 27/27 | 43/43 |
+
+验证组选出下孔中心与两条新长线的中点。留出组端点 P95 从 9.32 降到 8.03 原图 px，跨日高置信通过从 42/43 升到 43/43。
+
+[完整报告、复现命令、图表和指标 CSV](https://github.com/xiaoshuang112/Optical-Module-models/blob/93796f28957628f6a4953bdd831a3849d769ff76/experiments/registration-anchor-combinations-20261202.md)
