@@ -38,4 +38,6 @@ python detection/evaluate.py --dataset work/det_reviewed \
 
 ## 已完成实验
 
+- [YOLO26n 1280 复核版 V6 训练结果和 ONNX](../experiments/yolo26n-1280-reviewed-v6.md)
+- [YOLO26n 1280 复核版 V4 训练结果和 ONNX](../experiments/yolo26n-1280-reviewed-v4.md)
 - [YOLO26n 1280 复核版 V3 训练结果和 ONNX](../experiments/yolo26n-1280-reviewed-v3.md)
