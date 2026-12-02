@@ -84,3 +84,10 @@ PYTHONPATH=registration python experiments/registration-hrnet-roi-benchmark.py \
 | HRNet stride 1 | 43/43 | 43/43 | 43/43 |
 
 [完整对照和复现命令](registration-anchor-lr-ab.md)
+
+
+## 新版模板的锚点组合
+
+验证组选中七点方案，真实留出端点 P95 为 4.36 原图 px。原三点加新左长线 `L_line1` 和旧右短线 `R_line` 的两个中点，留出端点 P95 为 4.32 px。两者的高置信通过均为真实留出 27/27、跨日 43/43。五点方案的匹配候选更少，可优先试用。
+
+[完整组合对照](registration-anchor-combinations-20261202.md)

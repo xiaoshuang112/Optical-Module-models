@@ -32,7 +32,7 @@ class Template:
     line: np.ndarray
 
 
-def load_template(image_path, doc, data, manifest):
+def load_template(image_path, doc, data, manifest, anchor_labels=NEW_LABELS):
     image = decode_image(image_path)
     if doc['imagePath'] != image_path.name or (doc['imageHeight'], doc['imageWidth']) != image.shape[:2]:
         raise ValueError('Template annotation and image must agree')
@@ -50,7 +50,9 @@ def load_template(image_path, doc, data, manifest):
     matrix = normalization((0, 0, image.shape[1], image.shape[0]), margin=0.025)
     old = np.asarray([only(label, 'line' if label == 'left_line' else 'rectangle').mean(axis=0)
                       for label in OLD_LABELS])
-    new = np.asarray([only(label, 'line').mean(axis=0) for label in NEW_LABELS])
+    if len(set(OLD_LABELS + tuple(anchor_labels))) != 5:
+        raise ValueError('L/R labels must be distinct from each other and the original anchors')
+    new = np.asarray([only(label, 'line').mean(axis=0) for label in anchor_labels])
     annotated_line = transform(matrix, only('c_line', 'line'))
     cached_color = decode_image(data/'template.png')
     if (not np.array_equal(warp(image, matrix), cached_color)
@@ -114,9 +116,9 @@ def sync(device):
         torch.cuda.synchronize(device)
 
 
-def real_crops(data, records):
+def real_crops(data, records, split='test'):
     for row in records:
-        if row['split'] != 'test' or row['partial'] or not row['matched']:
+        if row['split'] != split or row['partial'] or not row['matched']:
             continue
         crop = data / 'crops' / row['crop']
         yield (row['image'], row['index'], row['rank'], read_gray(crop),
@@ -241,6 +243,8 @@ def main():
     parser.add_argument('--xfeat-repo', type=Path)
     parser.add_argument('--pairs', type=int, default=256)
     parser.add_argument('--five-correction', choices=('lr', 'legacy'), default='lr')
+    parser.add_argument('--anchor-labels', nargs=2, metavar=('LEFT', 'RIGHT'), default=NEW_LABELS,
+                        help='LabelMe line labels whose midpoints define the two added anchors')
     parser.add_argument('--cpu', action='store_true')
     args = parser.parse_args()
     cv2.setNumThreads(1)
@@ -254,7 +258,7 @@ def main():
         model.load_state_dict(torch.load(args.weights, map_location=device, weights_only=True))
     manifest = json.loads((args.data/'manifest.json').read_text())
     template = load_template(args.template_image, json.loads(args.annotation.read_text(encoding='utf-8-sig')),
-                             args.data, manifest)
+                             args.data, manifest, args.anchor_labels)
     angle = groove_angle(template.image, template.line)
     if angle is None:
         raise ValueError('Missing fourth-slot direction on the template')
@@ -271,6 +275,7 @@ def main():
     summary = dict(real=results_by_mode(real), synthetic=results_by_mode(synth),
                    cross_day=results_by_mode(cross), device=str(device),
                    parameters=dict(five_correction=args.five_correction,
+                                   anchor_labels=list(args.anchor_labels),
                                    template_anchors_roi=template.anchors.tolist(),
                                    template_line_roi=template.line.tolist()))
     args.output.mkdir(parents=True, exist_ok=False)

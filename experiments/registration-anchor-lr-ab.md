@@ -96,3 +96,5 @@ PYTHONPATH="$MODEL_CODE" python experiments/anchor_lr_experiment.py \
 ```
 
 非默认骨干传入对应 PR 的 `--backbone`。XFeat 分别传 `--xfeat xfeat` 或 `--xfeat xfeat-star` 和 `--xfeat-repo`。完整跨日评估传入 `--cross-images` 和冻结的 `--cross-boxes` CSV。CPU 复测使用 `--cpu --pairs 0` 和新输出目录。
+
+新版模板的长短线混搭与七点对照见[锚点组合实验](registration-anchor-combinations-20261202.md)。
