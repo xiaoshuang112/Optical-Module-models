@@ -74,3 +74,16 @@ python registration/evaluate.py --data "$DATA" --inputs "$INPUTS" \
 | XFeat* | 43/43 | 34/43 | 33/43 |
 
 [完整对照和复现命令](https://github.com/xiaoshuang112/Optical-Module-models/blob/245a85011f2473739470611deeaa83785830a14f/experiments/registration-anchor-lr-ab.md)
+
+## 新版模板的锚点组合（2026-12-02）
+
+验证组筛选组合，固定留出组复核。误差为原图端点 P95，分数为高置信通过数。
+
+| 模型 | 验证组选出 | 留出原方案 | 留出所选 | 跨日所选 |
+|---|---|---:|---:|---:|
+| XFeat | 旧短线对 | 7.30 px · 22/27 | 11.70 px · 27/27 | 42/43 |
+| XFeat* | 全 ROI 匹配 | 7.94 px · 27/27 | 7.94 px · 27/27 | 43/43 |
+
+稀疏 XFeat 选用旧短线周围的特征，留出高置信通过增加，端点 P95 也升高。XFeat* 保留全 ROI 匹配。
+
+[完整报告、复现命令、图表和指标 CSV](https://github.com/xiaoshuang112/Optical-Module-models/blob/93796f28957628f6a4953bdd831a3849d769ff76/experiments/registration-anchor-combinations-20261202.md)
